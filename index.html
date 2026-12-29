@@ -77,6 +77,8 @@ const yaz=(k,v)=>{try{localStorage.setItem('kirinti_'+k,JSON.stringify(v))}catch
 let kayit=oku('kayit',[]);
 let konu=oku('konu',{wiki:['Mikrobiyoloji','Bakteri','Genetik','Uzay','Tarih'],pub:['antimicrobial resistance','GMO detection PCR','food microbiology','microbiome']});
 let ilgi=oku('ilgi',[]),gizli=oku('gizli',[]);
+let bakilan=oku('bakilan',[]),kay=0;
+const karistir=l=>[...l].sort(()=>Math.random()-.5);
 let sek='akis',terim='',bas=0,tur=0;
 
 function el(t,m,c){const e=document.createElement(t);if(m)e.textContent=m;if(c)e.className=c;return e}
@@ -145,15 +147,18 @@ async function benzerPub(ids){
   const p=new URLSearchParams({dbfrom:'pubmed',db:'pubmed',linkname:'pubmed_pubmed',retmode:'json',id:ids.join(',')});
   const j=await(await al(EU+'elink.fcgi?'+p)).json();
   const l=(j.linksets?.[0]?.linksetdbs?.[0]?.links||[]).map(String).filter(x=>!ids.includes(x));
-  return pubDetay(l.slice(bas/2,bas/2+5));
+  return pubDetay(karistir(l.filter(x=>!bakilan.includes('pm'+x))).slice(0,5));
 }
 async function akis(){
-  const w=ilgi.filter(x=>x.tip==='wiki'&&x.id.startsWith($('dil').value)).slice(0,3).map(x=>x.baslik);
-  const pm=ilgi.filter(x=>x.tip==='pub').slice(0,3).map(x=>x.id.slice(2));
+  const w=ilgi.filter(x=>x.tip==='wiki'&&x.id.startsWith($('dil').value)).slice(0,10).map(x=>x.baslik);
+  const pm=karistir(ilgi.filter(x=>x.tip==='pub').slice(0,10)).slice(0,3).map(x=>x.id.slice(2));
   const sec=l=>l[Math.floor(Math.random()*l.length)];
-  const sonuc=await Promise.allSettled([
-    wiki(w.length?'morelike:'+w.join('|'):sec(konu.wiki),10),
-    pm.length?benzerPub(pm):pubmed(sec(konu.pub))]);
+  const eski=bas;bas+=kay;
+  const istekler=[
+    wiki(w.length?'morelike:'+karistir(w).slice(0,3).join('|'):sec(konu.wiki),15),
+    pm.length?benzerPub(pm):pubmed(sec(konu.pub))];
+  bas=eski;
+  const sonuc=await Promise.allSettled(istekler);
   if(sonuc.every(x=>x.status==='rejected'))throw new Error('ağ');
   const [a,b]=sonuc.map(x=>x.value||[]);
   return a.flatMap((x,i)=>b[i]?[x,b[i]]:[x]).concat(b.slice(a.length));
@@ -179,15 +184,16 @@ async function suz(l){
 
 async function getir(yeni){
   const n=++tur;
-  if(yeni){bas=0;$('liste').replaceChildren()}
+  if(yeni){bas=0;kay=Math.floor(Math.random()*4)*10;$('liste').replaceChildren()}
   $('durum').textContent='Yükleniyor…';$('daha').hidden=true;
   try{
     const ham=await(sek==='akis'?akis():sek==='wiki'?wiki(terim||konu.wiki[0]):pubmed(terim));
-    const gorulen=new Set([...gizli,...(sek==='akis'?ilgi.map(x=>x.id):[])]);
+    const gorulen=new Set([...gizli,...(sek==='akis'?[...ilgi.map(x=>x.id),...bakilan]:[])]);
     const s=ham.filter(k=>!gorulen.has(k.id));
     if(n!==tur)return;
     const dugumler=s.map(kart);
     $('liste').append(...dugumler);
+    if(sek==='akis'){bakilan=[...s.map(k=>k.id),...bakilan].slice(0,800);yaz('bakilan',bakilan)}
     $('durum').textContent=oku('anahtar','')&&s.length?'Yapay zeka hap bilgileri hazırlıyor…':'';
     const [kalan,uyari]=await suz(s);
     if(n!==tur)return;
