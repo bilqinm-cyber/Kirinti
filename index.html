@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kırıntı">
+<title>Kırıntı</title>
+<style>
+:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#14272e;--mute:#566b73;--line:#c9d5d9;--w:#2a5bd7;--p:#0d7a63;--m:#a3367a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b20;--card:#182a31;--ink:#e6f0f2;--mute:#9ab0b8;--line:#2e444d;--w:#85a8ff;--p:#4fd0b0;--m:#ee8cc6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:600px;margin:auto;padding:16px}
+h1{font:700 30px Georgia,serif;margin:4px 0 12px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.row input{flex:1;min-width:0}
+article{background:var(--card);border-left:6px solid var(--c);border-radius:4px 14px 14px 4px;padding:16px;margin:14px 0}
+article h2{font:700 21px/1.3 Georgia,serif;margin:0 0 8px}
+article p{margin:0 0 10px;white-space:pre-line;overflow-wrap:anywhere}
+article p.kisa{display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden}
+small{display:block;color:var(--mute);margin-bottom:10px}
+a{color:var(--c)}
+#durum{color:var(--mute);text-align:center}
+textarea{width:100%;margin-bottom:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Kırıntı</h1>
+<nav class="row">
+<button data-s="wiki">Wikipedia</button>
+<button data-s="pub">PubMed</button>
+<button data-s="kayit">Kaydedilenler</button>
+</nav>
+<div id="arama">
+<div class="row">
+<select id="dil" aria-label="Wikipedia dili"><option value="tr">TR</option><option value="en">EN</option></select>
+<input id="q" placeholder="Konu yaz" aria-label="Konu">
+<button id="ara">Getir</button>
+<button id="ekle">Konuyu ekle</button>
+</div>
+<div class="row" id="konular"></div>
+</div>
+<div id="kayitlar" hidden>
+<input id="filtre" placeholder="Kayıtlarda ara" aria-label="Kayıtlarda ara" style="width:100%;margin-bottom:10px">
+<details><summary>Kendi kartını ekle</summary>
+<p><input id="kb" placeholder="Başlık" style="width:100%"></p>
+<textarea id="km" rows="4" placeholder="Notun"></textarea>
+<button id="kk">Kartı kaydet</button>
+</details>
+<div class="row" style="margin-top:10px">
+<button id="disa">Yedek indir</button>
+<button id="ice">Yedek yükle</button>
+<input type="file" id="dosya" accept=".json" hidden>
+</div>
+</div>
+<div id="liste"></div>
+<p id="durum" role="status"></p>
+<div class="row" style="justify-content:center"><button id="daha" hidden>Daha fazla getir</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const oku=(k,v)=>{try{return JSON.parse(localStorage.getItem('kirinti_'+k))??v}catch{return v}};
+const yaz=(k,v)=>{try{localStorage.setItem('kirinti_'+k,JSON.stringify(v))}catch{alert('Kaydedilemedi: tarayıcı depolaması kapalı veya dolu.')}};
+let kayit=oku('kayit',[]);
+let konu=oku('konu',{wiki:['Mikrobiyoloji','Bakteri','Genetik','Uzay','Tarih'],pub:['antimicrobial resistance','GMO detection PCR','food microbiology','microbiome']});
+let sek='wiki',terim='',bas=0,tur=0;
+
+function el(t,m,c){const e=document.createElement(t);if(m)e.textContent=m;if(c)e.className=c;return e}
+
+function kart(k){
+  const a=el('article');
+  a.style.setProperty('--c',k.tip==='wiki'?'var(--w)':k.tip==='pub'?'var(--p)':'var(--m)');
+  const p=el('p',k.metin,'kisa');
+  a.append(el('h2',k.baslik),el('small',k.bilgi),p);
+  const r=el('div','','row');
+  const ac=el('button','Tamamını göster');
+  ac.onclick=()=>{ac.textContent=p.classList.toggle('kisa')?'Tamamını göster':'Kısalt'};
+  const var_=()=>kayit.some(x=>x.id===k.id);
+  const s=el('button',var_()?'Kaydedildi':'Kaydet');
+  s.onclick=()=>{
+    kayit=var_()?kayit.filter(x=>x.id!==k.id):[k,...kayit];
+    yaz('kayit',kayit);
+    s.textContent=var_()?'Kaydedildi':'Kaydet';
+    if(sek==='kayit')goster();
+  };
+  r.append(ac,s);a.append(r);
+  if(k.url){const l=el('a','Kaynağı aç');l.href=k.url;l.target='_blank';l.rel='noopener';a.append(l)}
+  return a;
+}
+
+async function al(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r}
+
+async function wiki(){
+  const d=$('dil').value;
+  const p=new URLSearchParams({action:'query',format:'json',origin:'*',prop:'extracts|info',exintro:1,explaintext:1,exlimit:'max',inprop:'url'});
+  if(terim)Object.entries({generator:'search',gsrsearch:terim,gsrlimit:10,gsroffset:bas}).forEach(x=>p.set(...x));
+  else Object.entries({generator:'random',grnnamespace:0,grnlimit:10}).forEach(x=>p.set(...x));
+  const j=await(await al(`https://${d}.wikipedia.org/w/api.php?${p}`)).json();
+  return Object.values(j.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0)).filter(x=>x.extract).map(x=>({
+    id:d+x.pageid,tip:'wiki',baslik:x.title,metin:x.extract,url:x.fullurl,bilgi:'Wikipedia, CC BY-SA 4.0'}));
+}
+
+async function pubmed(){
+  const kok='https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+  const p=new URLSearchParams({db:'pubmed',retmode:'json',sort:'pub_date',retmax:10,retstart:bas,term:terim||'microbiology'});
+  const ids=(await(await al(kok+'esearch.fcgi?'+p)).json()).esearchresult.idlist;
+  if(!ids.length)return[];
+  const xml=new DOMParser().parseFromString(await(await al(kok+'efetch.fcgi?db=pubmed&retmode=xml&id='+ids.join(','))).text(),'text/xml');
+  return[...xml.querySelectorAll('PubmedArticle')].map(m=>{
+    const t=s=>m.querySelector(s)?.textContent||'';
+    const id=t('MedlineCitation > PMID');
+    const ozet=[...m.querySelectorAll('AbstractText')].map(x=>(x.getAttribute('Label')?x.getAttribute('Label')+': ':'')+x.textContent).join('\n');
+    return{id:'pm'+id,tip:'pub',baslik:t('ArticleTitle'),metin:ozet||'Özet yok.',url:`https://pubmed.ncbi.nlm.nih.gov/${id}/`,
+      bilgi:[t('Journal > Title'),t('PubDate Year')||t('PubDate MedlineDate')].filter(Boolean).join(', ')};
+  });
+}
+
+async function getir(yeni){
+  const n=++tur;
+  if(yeni){bas=0;$('liste').replaceChildren()}
+  $('durum').textContent='Yükleniyor…';$('daha').hidden=true;
+  try{
+    const s=await(sek==='wiki'?wiki():pubmed());
+    if(n!==tur)return;
+    $('liste').append(...s.map(kart));
+    bas+=10;
+    $('durum').textContent=s.length?'':'Sonuç bulunamadı. Başka bir konu dene.';
+    $('daha').hidden=!s.length;
+  }catch{
+    if(n!==tur)return;
+    $('durum').textContent='Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.';
+    $('daha').hidden=false;
+  }
+}
+
+function konulariCiz(){
+  const liste=sek==='wiki'?['Rastgele',...konu.wiki]:konu.pub;
+  $('konular').replaceChildren(...liste.map(k=>{
+    const v=k==='Rastgele'?'':k;
+    const b=el('button',k,v===terim?'on':'');
+    b.onclick=()=>{terim=v;$('q').value=v;konulariCiz();getir(true)};
+    return b;
+  }));
+}
+
+function goster(){
+  const f=$('filtre').value.toLocaleLowerCase('tr');
+  const s=kayit.filter(k=>(k.baslik+k.metin).toLocaleLowerCase('tr').includes(f));
+  $('liste').replaceChildren(...s.map(kart));
+  $('durum').textContent=s.length?'':'Kayıt yok. Bir kartta Kaydet düğmesine bas veya kendi kartını ekle.';
+}
+
+function sekme(s){
+  sek=s;tur++;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+  $('arama').hidden=s==='kayit';$('kayitlar').hidden=s!=='kayit';$('dil').hidden=s!=='wiki';$('daha').hidden=true;
+  if(s==='kayit')return goster();
+  terim=s==='wiki'?'':konu.pub[0];
+  $('q').value=terim;konulariCiz();getir(true);
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>sekme(b.dataset.s));
+$('ara').onclick=()=>{terim=$('q').value.trim();konulariCiz();getir(true)};
+$('q').onkeydown=e=>{if(e.key==='Enter')$('ara').click()};
+$('ekle').onclick=()=>{const v=$('q').value.trim();if(v&&!konu[sek].includes(v)){konu[sek].push(v);yaz('konu',konu);terim=v;konulariCiz();getir(true)}};
+$('dil').onchange=()=>getir(true);
+$('daha').onclick=()=>getir(false);
+$('filtre').oninput=goster;
+$('kk').onclick=()=>{
+  const b=$('kb').value.trim(),m=$('km').value.trim();
+  if(!b||!m)return;
+  kayit=[{id:'ben'+Date.now(),tip:'ben',baslik:b,metin:m,bilgi:'Kendi kartım'},...kayit];
+  yaz('kayit',kayit);$('kb').value=$('km').value='';goster();
+};
+$('disa').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(kayit)],{type:'application/json'}));
+  a.download='kirinti-yedek.json';a.click();
+};
+$('ice').onclick=()=>$('dosya').click();
+$('dosya').onchange=async e=>{
+  try{
+    const y=JSON.parse(await e.target.files[0].text()).filter(k=>k.id&&typeof k.baslik==='string'&&(!k.url||k.url.startsWith('https://')));
+    kayit=[...y.filter(k=>!kayit.some(x=>x.id===k.id)),...kayit];
+    yaz('kayit',kayit);goster();
+  }catch{alert('Bu dosya bir Kırıntı yedeği değil.')}
+  e.target.value='';
+};
+sekme('wiki');
+</script>
+</body>
+</html>
